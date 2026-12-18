@@ -3,240 +3,221 @@ const API_BASE_URL = "https://razorpay-payment-system-bs0i.onrender.com/api";
 const courseList = document.querySelector("#courseList");
 const statusMessage = document.querySelector("#statusMessage");
 const studentForm = document.querySelector("#studentForm");
+const studentNameInput = document.querySelector("#studentName");
+const studentEmailInput = document.querySelector("#studentEmail");
 const summaryTitle = document.querySelector("#summaryTitle");
 const summaryDescription = document.querySelector("#summaryDescription");
 const summaryStudent = document.querySelector("#summaryStudent");
 const summaryEmail = document.querySelector("#summaryEmail");
 const summaryPrice = document.querySelector("#summaryPrice");
+const payButton = document.querySelector("#payButton");
+const payButtonText = document.querySelector("#payButtonText");
+const courseCount = document.querySelector("#courseCount");
+const toast = document.querySelector("#toast");
 
 let courses = [];
 let razorpayKeyId = "";
 let selectedCourseId = "";
+let isSubmitting = false;
 
 const courseDetails = {
-    "java-spring": {
-        label: "Backend development",
-        duration: "6 weeks",
-        level: "Intermediate",
-        accent: "linear-gradient(135deg, #5d50d6, #9585f4)"
-    },
-    "kafka-basics": {
-        label: "Event-driven systems",
-        duration: "4 weeks",
-        level: "Beginner",
-        accent: "linear-gradient(135deg, #db8c36, #e65f70)"
-    },
-    "fullstack-web": {
-        label: "Web development",
-        duration: "8 weeks",
-        level: "Beginner",
-        accent: "linear-gradient(135deg, #287d9c, #5b67cf)"
-    }
+  "java-spring": { category: "BACKEND DEVELOPMENT", duration: "6 WEEKS", level: "INTERMEDIATE", icon: "⌘", visual: "visual-java" },
+  "kafka-basics": { category: "EVENT-DRIVEN SYSTEMS", duration: "4 WEEKS", level: "BEGINNER", icon: "◉", visual: "visual-kafka" },
+  "fullstack-web": { category: "WEB DEVELOPMENT", duration: "8 WEEKS", level: "BEGINNER", icon: "⌘", visual: "visual-web" }
 };
 
-function setStatus(message, type = "") {
-    statusMessage.textContent = message;
-    statusMessage.className = `status-message ${type}`.trim();
+function formatINR(amount) {
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(Number(amount) || 0);
 }
-
-function formatRupees(amount) {
-    return new Intl.NumberFormat("en-IN", {
-        style: "currency",
-        currency: "INR",
-        maximumFractionDigits: 0
-    }).format(amount);
+function showToast(message, isError = false) {
+  toast.textContent = message;
+  toast.classList.toggle("error", isError);
+  toast.classList.add("show");
+  window.clearTimeout(showToast.timer);
+  showToast.timer = window.setTimeout(() => toast.classList.remove("show"), 3500);
 }
-
-async function fetchJson(url, options) {
-    const response = await fetch(url, {
-        headers: { "Content-Type": "application/json" },
-        ...options
-    });
-
-    if (!response.ok) {
-        const error = await response.json().catch(() => ({ message: "Request failed" }));
-        throw new Error(error.message || "Request failed");
-    }
-
-    return response.json();
+function setStatus(message = "", isError = false) {
+  statusMessage.textContent = message;
+  statusMessage.style.color = isError ? "#bd4d4d" : "#777486";
 }
-
-function getCourseDetail(course) {
-    return courseDetails[course.id] || {
-        label: "Explore a new skill",
-        duration: "Self paced",
-        level: "All levels",
-        accent: "linear-gradient(135deg, #5d50d6, #9585f4)"
-    };
+function getSelectedCourse() {
+  return courses.find(course => course.id === selectedCourseId);
 }
-
-function renderCourses() {
-    if (!courses.length) {
-        courseList.innerHTML = '<div class="loading-card">No courses are available right now. Please try again later.</div>';
-        return;
-    }
-
-    courseList.innerHTML = courses.map(course => {
-        const detail = getCourseDetail(course);
-        return `
-            <article class="course-card ${course.id === selectedCourseId ? "selected" : ""}">
-                <div class="course-art" style="--course-bg: ${detail.accent}">
-                    <span>${detail.label}</span>
-                </div>
-                <div class="course-body">
-                    <h3>${course.title}</h3>
-                    <p>${course.description}</p>
-                    <div class="course-meta">
-                        <span>◷ ${detail.duration}</span>
-                        <span>✦ ${detail.level}</span>
-                    </div>
-                </div>
-                <div class="course-footer">
-                    <div class="price">${formatRupees(course.amountInPaise)}</div>
-                    <button type="button" data-course-id="${course.id}">
-                        ${course.id === selectedCourseId ? "Selected ✓" : "Enroll now →"}
-                    </button>
-                </div>
-            </article>
-        `;
-    }).join("");
-}
-
-function getStudentDetails() {
-    if (!studentForm.reportValidity()) {
-        return null;
-    }
-
-    return {
-        studentName: document.querySelector("#studentName").value.trim(),
-        email: document.querySelector("#email").value.trim()
-    };
-}
-
 function updateSummary() {
-    const selectedCourse = courses.find(course => course.id === selectedCourseId);
-    const studentName = document.querySelector("#studentName").value.trim();
-    const email = document.querySelector("#email").value.trim();
-
-    summaryStudent.textContent = studentName || "Not added";
-    summaryEmail.textContent = email || "Not added";
-
-    if (!selectedCourse) {
-        summaryTitle.textContent = "No course selected";
-        summaryDescription.textContent = "Select a course to see your order details.";
-        summaryPrice.textContent = "₹0";
-        return;
-    }
-
-    summaryTitle.textContent = selectedCourse.title;
-    summaryDescription.textContent = selectedCourse.description;
-    summaryPrice.textContent = formatRupees(selectedCourse.amountInPaise);
+  const course = getSelectedCourse();
+  const name = studentNameInput.value.trim();
+  const email = studentEmailInput.value.trim();
+  summaryTitle.textContent = course ? course.title : "No course selected";
+  summaryDescription.textContent = course ? course.description : "Choose a course above to get started.";
+  summaryStudent.textContent = name || "—";
+  summaryEmail.textContent = email || "—";
+  summaryPrice.textContent = course ? formatINR(course.amountInPaise) : "₹0";
+  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const canPay = Boolean(course && name.length >= 2 && validEmail && razorpayKeyId && !isSubmitting);
+  payButton.disabled = !canPay;
+  payButtonText.textContent = isSubmitting ? "Please wait…" : !course ? "Select a course to continue" : !name || !validEmail ? "Enter your details to continue" : "Continue to secure payment";
 }
+function renderCourses() {
+  if (!Array.isArray(courses) || courses.length === 0) {
+    courseList.innerHTML = '<div class="loading-card"><p>No courses are available right now. Please refresh in a moment.</p></div>';
+    return;
+  }
+  courseCount.textContent = `${String(courses.length).padStart(2, "0")} CURATED LEARNING PATHS`;
+  courseList.innerHTML = courses.map((course, index) => {
+    const details = courseDetails[String(course.id).toLowerCase()] || { category: "PRACTICAL LEARNING", duration: "SELF PACED", level: "ALL LEVELS", icon: "✳", visual: "visual-generic" };
+    const selected = course.id === selectedCourseId;
+    return `
+      <article class="course-card ${selected ? "selected" : ""}" data-course-id="${escapeAttribute(course.id)}" tabindex="0" role="button" aria-pressed="${selected}">
+        <div class="course-visual ${details.visual}">
+          <span class="course-category">${details.category}</span>
+          <span class="visual-icon">${details.icon}</span>
+          <span class="visual-number">0${index + 1} / SKILL PATH</span>
+        </div>
+        <div class="course-content">
+          <div class="course-meta"><span>${details.duration}</span><span class="course-level">${details.level}</span></div>
+          <h3>${escapeHTML(course.title)}</h3>
+          <p>${escapeHTML(course.description || "Build practical skills with a focused learning path.")}</p>
+          <div class="course-card-bottom"><div class="course-price">${formatINR(course.amountInPaise)} <small>/ course</small></div><button class="select-course" type="button" aria-label="Select ${escapeAttribute(course.title)}">${selected ? "✓" : "↗"}</button></div>
+        </div>
+      </article>`;
+  }).join("");
 
-async function createOrder(courseId, student) {
-    return fetchJson(`${API_BASE_URL}/payments/orders`, {
-        method: "POST",
-        body: JSON.stringify({ ...student, courseId })
+  courseList.querySelectorAll(".course-card").forEach(card => {
+    const select = () => selectCourse(card.dataset.courseId);
+    card.addEventListener("click", select);
+    card.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); select(); }
     });
+  });
 }
-
-async function verifyPayment(order, response) {
-    return fetchJson(`${API_BASE_URL}/payments/verify`, {
-        method: "POST",
-        body: JSON.stringify({
-            razorpayOrderId: response.razorpay_order_id,
-            razorpayPaymentId: response.razorpay_payment_id,
-            razorpaySignature: response.razorpay_signature,
-            courseId: order.courseId,
-            studentName: order.studentName,
-            email: order.email
-        })
-    });
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
 }
-
-async function startPayment(courseId, button) {
-    selectedCourseId = courseId;
+function escapeAttribute(value) { return escapeHTML(value).replace(/`/g, "&#96;"); }
+function selectCourse(courseId) {
+  selectedCourseId = courseId;
+  renderCourses();
+  updateSummary();
+  setStatus("");
+  document.querySelector("#checkout").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+async function fetchJSON(url, options = {}) {
+  const response = await fetch(url, { ...options, headers: { "Content-Type": "application/json", ...(options.headers || {}) } });
+  const raw = await response.text();
+  let data = {};
+  try { data = raw ? JSON.parse(raw) : {}; } catch { data = { message: raw }; }
+  if (!response.ok) throw new Error(data.message || data.error || `Request failed (${response.status})`);
+  return data;
+}
+async function loadInitialData() {
+  try {
+    const [config, courseData] = await Promise.all([
+      fetchJSON(`${API_BASE_URL}/config`),
+      fetchJSON(`${API_BASE_URL}/courses`)
+    ]);
+    razorpayKeyId = config.razorpayKeyId || "";
+    courses = Array.isArray(courseData) ? courseData : [];
     renderCourses();
     updateSummary();
-
-    const activeButton = courseList.querySelector(`button[data-course-id="${courseId}"]`) || button;
-    const student = getStudentDetails();
-
-    if (!student) {
-        document.querySelector("#studentName").focus();
-        return;
-    }
-
-    activeButton.disabled = true;
-    activeButton.textContent = "Please wait...";
-    setStatus("Creating your secure Razorpay order...");
-
-    try {
-        const order = await createOrder(courseId, student);
-        const options = {
-            key: razorpayKeyId || order.keyId,
-            amount: order.amountInPaise,
-            currency: order.currency,
-            name: "SkillSpring",
-            description: order.courseTitle,
-            order_id: order.orderId,
-            prefill: {
-                name: order.studentName,
-                email: order.email
-            },
-            theme: { color: "#7657e8" },
-            handler: async function (paymentResponse) {
-                try {
-                    setStatus("Payment received. Verifying securely...");
-                    await verifyPayment(order, paymentResponse);
-                    setStatus("Payment verified! Your enrollment confirmation is being processed.", "success");
-                } catch (error) {
-                    setStatus(`Payment verification issue: ${error.message}. Please contact support with your payment ID.`, "error");
-                }
-            },
-            modal: {
-                ondismiss: function () {
-                    setStatus("Checkout closed. You can try again whenever you're ready.");
-                }
-            }
-        };
-
-        const razorpay = new Razorpay(options);
-        razorpay.open();
-    } catch (error) {
-        setStatus(error.message || "Unable to start payment. Please try again.", "error");
-    } finally {
-        activeButton.disabled = false;
-        activeButton.textContent = "Enroll now →";
-    }
+    if (!razorpayKeyId) setStatus("Payment configuration is temporarily unavailable. Please try again later.", true);
+    else setStatus("");
+  } catch (error) {
+    console.error("SkillSpring initial data error:", error);
+    courseList.innerHTML = '<div class="loading-card"><span class="loader"></span><p>We could not load courses right now. Please refresh in a moment.</p></div>';
+    setStatus(error.message || "Unable to connect to the server.", true);
+  }
 }
+async function handlePayment(event) {
+  event.preventDefault();
+  if (isSubmitting) return;
+  const course = getSelectedCourse();
+  const studentName = studentNameInput.value.trim();
+  const email = studentEmailInput.value.trim();
+  if (!course) return showToast("Please select a course first.", true);
+  if (studentName.length < 2) return showToast("Please enter your name.", true);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showToast("Please enter a valid email address.", true);
+  if (!razorpayKeyId) return showToast("Payment configuration is unavailable. Please refresh.", true);
+  if (typeof window.Razorpay !== "function") return showToast("Razorpay Checkout could not load. Please refresh the page.", true);
 
-courseList.addEventListener("click", event => {
-    const button = event.target.closest("button[data-course-id]");
-    if (!button) return;
-    startPayment(button.dataset.courseId, button);
+  isSubmitting = true;
+  updateSummary();
+  setStatus("Creating your secure payment order…");
+  try {
+    const order = await fetchJSON(`${API_BASE_URL}/payments/orders`, {
+      method: "POST",
+      body: JSON.stringify({ courseId: course.id, studentName, email })
+    });
+    const options = {
+      key: order.keyId || razorpayKeyId,
+      amount: order.amountInPaise,
+      currency: order.currency || "INR",
+      name: "SkillSpring",
+      description: order.courseTitle || course.title,
+      order_id: order.orderId,
+      prefill: { name: order.studentName || studentName, email: order.email || email },
+      theme: { color: "#7455e8" },
+      handler: async function (paymentResponse) {
+        setStatus("Verifying your payment…");
+        try {
+          const verification = await fetchJSON(`${API_BASE_URL}/payments/verify`, {
+            method: "POST",
+            body: JSON.stringify({
+              razorpayOrderId: paymentResponse.razorpay_order_id,
+              razorpayPaymentId: paymentResponse.razorpay_payment_id,
+              razorpaySignature: paymentResponse.razorpay_signature,
+              courseId: course.id,
+              studentName,
+              email
+            })
+          });
+          const successful = verification.success !== false && verification.verified !== false;
+          if (successful) {
+            setStatus("Payment verified. Your enrollment request has been received.");
+            showToast("Payment verified successfully. Thank you for enrolling!");
+          } else {
+            setStatus(verification.message || "Payment verification could not be confirmed.", true);
+            showToast(verification.message || "Payment verification failed.", true);
+          }
+        } catch (verificationError) {
+          console.error("Payment verification error:", verificationError);
+          setStatus("Payment was submitted, but verification could not be confirmed. Please contact support with your payment ID.", true);
+          showToast("Payment verification needs attention.", true);
+        } finally {
+          isSubmitting = false;
+          updateSummary();
+        }
+      },
+      modal: {
+        ondismiss: function () {
+          isSubmitting = false;
+          updateSummary();
+          setStatus("Checkout closed. You can try again whenever you're ready.");
+        }
+      }
+    };
+    if (!options.order_id || !options.amount) throw new Error("The server did not return a valid payment order. Please try again.");
+    const checkout = new window.Razorpay(options);
+    checkout.on("payment.failed", function (response) {
+      isSubmitting = false;
+      updateSummary();
+      const reason = response.error?.description || "Payment could not be completed.";
+      setStatus(reason, true);
+      showToast(reason, true);
+    });
+    checkout.open();
+    setStatus("");
+  } catch (error) {
+    console.error("Payment order error:", error);
+    isSubmitting = false;
+    updateSummary();
+    setStatus(error.message || "Unable to start payment. Please try again.", true);
+    showToast(error.message || "Unable to start payment.", true);
+  }
+}
+studentNameInput.addEventListener("input", updateSummary);
+studentEmailInput.addEventListener("input", updateSummary);
+studentForm.addEventListener("submit", handlePayment);
+document.querySelector("#mobileMenu").addEventListener("click", () => {
+  document.querySelector("#courses").scrollIntoView({ behavior: "smooth" });
 });
-
-studentForm.addEventListener("input", updateSummary);
-
-async function init() {
-    try {
-        setStatus("Loading available courses...");
-        const [config, courseData] = await Promise.all([
-            fetchJson(`${API_BASE_URL}/config`),
-            fetchJson(`${API_BASE_URL}/courses`)
-        ]);
-
-        razorpayKeyId = config.razorpayKeyId;
-        courses = courseData;
-        selectedCourseId = courses[0]?.id || "";
-        renderCourses();
-        updateSummary();
-        setStatus("You're all set. Choose a course to continue.");
-    } catch (error) {
-        setStatus(error.message || "Unable to load courses. Please refresh the page.", "error");
-        courseList.innerHTML = '<div class="loading-card">We could not load courses right now. Please refresh the page in a moment.</div>';
-    }
-}
-
-init();
+loadInitialData();
