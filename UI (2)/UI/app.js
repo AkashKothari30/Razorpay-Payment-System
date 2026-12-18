@@ -1,4 +1,4 @@
-const API_BASE_URL = "http://localhost:8080/api";
+const API_BASE_URL = `${window.API_BASE_URL || "http://localhost:8080"}/api`;
 
 const courseList = document.querySelector("#courseList");
 const statusMessage = document.querySelector("#statusMessage");

@@ -49,17 +49,5 @@ public class PaymentConfig {
                 .build();
     }
 
-    @PostConstruct
-    public void checkCredentials() {
-        System.out.println("========== RAZORPAY DEBUG ==========");
-        System.out.println("Key ID: " +
-                (key == null ? "NULL" :
-                        key.substring(0, Math.min(8, key.length()))));
-
-        System.out.println("Secret is null: " + (secret == null));
-        System.out.println("Secret length: " +
-                (secret == null ? 0 : secret.length()));
-
-        System.out.println("====================================");
-    }
+ 
 }
