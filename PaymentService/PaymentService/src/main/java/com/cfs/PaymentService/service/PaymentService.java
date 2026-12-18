@@ -1,3 +1,4 @@
+
 package com.cfs.PaymentService.service;
 
 import com.cfs.PaymentService.dto.CreateOrderRequest;
@@ -46,8 +47,24 @@ public class PaymentService {
         this.kafkaTopic = kafkaTopic;
     }
 
-    public CreateOrderResponse createOrder(CreateOrderRequest request) throws RazorpayException {
+    // CREATE RAZORPAY ORDER
+    public CreateOrderResponse createOrder(CreateOrderRequest request)
+            throws RazorpayException {
+
+        System.out.println("========== CREATE ORDER ==========");
+
         Course course = courseCatalogService.findById(request.courseId());
+
+        System.out.println("Course ID: " + course.id());
+        System.out.println("Course Title: " + course.title());
+        System.out.println("Course Amount: " + course.amountInPaise());
+
+        // Validate amount
+        if (course.amountInPaise() < 100) {
+            throw new IllegalArgumentException(
+                    "Course amount must be at least 100 paise"
+            );
+        }
 
         JSONObject notes = new JSONObject();
         notes.put("courseId", course.id());
@@ -56,12 +73,31 @@ public class PaymentService {
         JSONObject orderRequest = new JSONObject();
         orderRequest.put("amount", course.amountInPaise());
         orderRequest.put("currency", "INR");
-        orderRequest.put("receipt", "course_" + System.currentTimeMillis());
-        orderRequest.put("payment_capture", 1);
+        orderRequest.put("receipt",
+                "course_" + System.currentTimeMillis());
         orderRequest.put("notes", notes);
 
-        Order order = razorpayClient.orders.create(orderRequest);
+        Order order;
 
+        try {
+            System.out.println("Sending order request to Razorpay...");
+
+            order = razorpayClient.orders.create(orderRequest);
+
+            System.out.println("ORDER CREATED SUCCESSFULLY");
+            System.out.println("Razorpay Order ID: " + order.get("id"));
+
+        } catch (RazorpayException e) {
+
+            System.out.println("========== RAZORPAY ERROR ==========");
+            System.out.println("Error message: " + e.getMessage());
+            e.printStackTrace();
+            System.out.println("====================================");
+
+            throw e;
+        }
+
+        System.out.println("===================================");
 
         return new CreateOrderResponse(
                 key,
@@ -75,12 +111,17 @@ public class PaymentService {
         );
     }
 
+    // VERIFY PAYMENT AND SEND KAFKA NOTIFICATION
     public void verifyAndNotify(PaymentVerificationRequest request) {
+
         if (!isValidSignature(request)) {
-            throw new IllegalArgumentException("payment signature verification failed");
+            throw new IllegalArgumentException(
+                    "Payment signature verification failed"
+            );
         }
 
         Course course = courseCatalogService.findById(request.courseId());
+
         EnrollmentNotification notification = new EnrollmentNotification(
                 request.studentName(),
                 request.email(),
@@ -94,20 +135,39 @@ public class PaymentService {
         kafkaTemplate.send(kafkaTopic, request.email(), notification);
     }
 
+    // VERIFY RAZORPAY SIGNATURE
     public boolean isValidSignature(PaymentVerificationRequest request) {
-        String payload = request.razorpayOrderId() + "|" + request.razorpayPaymentId();
+
+        String payload = request.razorpayOrderId()
+                + "|" + request.razorpayPaymentId();
+
         String expectedSignature = hmacSha256(payload, secret);
+
         return expectedSignature.equals(request.razorpaySignature());
     }
 
+    // GENERATE HMAC SHA256
     private String hmacSha256(String payload, String secret) {
+
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
-            SecretKeySpec key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-            mac.init(key);
-            return HexFormat.of().formatHex(mac.doFinal(payload.getBytes(StandardCharsets.UTF_8)));
+
+            SecretKeySpec keySpec = new SecretKeySpec(
+                    secret.getBytes(StandardCharsets.UTF_8),
+                    "HmacSHA256"
+            );
+
+            mac.init(keySpec);
+
+            return HexFormat.of().formatHex(
+                    mac.doFinal(payload.getBytes(StandardCharsets.UTF_8))
+            );
+
         } catch (NoSuchAlgorithmException | InvalidKeyException ex) {
-            throw new IllegalStateException("Unable to verify Razorpay signature", ex);
+
+            throw new IllegalStateException(
+                    "Unable to verify Razorpay signature", ex
+            );
         }
     }
 }

@@ -2,6 +2,7 @@ package com.cfs.PaymentService.config;
 
 import com.razorpay.RazorpayClient;
 import com.razorpay.RazorpayException;
+import jakarta.annotation.PostConstruct;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -46,5 +47,19 @@ public class PaymentConfig {
                 .partitions(1)
                 .replicas(1)
                 .build();
+    }
+
+    @PostConstruct
+    public void checkCredentials() {
+        System.out.println("========== RAZORPAY DEBUG ==========");
+        System.out.println("Key ID: " +
+                (key == null ? "NULL" :
+                        key.substring(0, Math.min(8, key.length()))));
+
+        System.out.println("Secret is null: " + (secret == null));
+        System.out.println("Secret length: " +
+                (secret == null ? 0 : secret.length()));
+
+        System.out.println("====================================");
     }
 }
